@@ -225,6 +225,7 @@ SECTION_DEEP_DIVES = ["Artists and Tracks", "Likes Autopsy", "Playlist Autopsy",
 SECTION_WITNESS    = ["The Witness"]
 SECTION_FORGOTTEN  = ["Forgotten", "Explore"]
 SECTION_DARK_SIDE  = ["Hall of Shame", "Parent Mode"]
+SECTION_BEYOND     = ["Book Match"]
 PAGES_FULL_DNA     = []
 
 PAGES_BASE = (
@@ -232,7 +233,8 @@ PAGES_BASE = (
     SECTION_DEEP_DIVES +
     SECTION_WITNESS    +
     SECTION_FORGOTTEN  +
-    SECTION_DARK_SIDE
+    SECTION_DARK_SIDE  +
+    SECTION_BEYOND
 )
 
 # ── SIDEBAR ───────────────────────────────────────────────────────────────────
@@ -245,6 +247,20 @@ with st.sidebar:
         "</div>",
         unsafe_allow_html=True
     )
+    st.markdown("---")
+
+    # Book Match needs no Spotify data at all — always reachable, never
+    # gated behind the zip upload below.
+    st.markdown(
+        "<div style='font-size:.7em;font-weight:700;color:#888;"
+        "text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;'>"
+        "Beyond music</div>",
+        unsafe_allow_html=True
+    )
+    if st.button("Book Match", key="nav_book_match_standalone", use_container_width=True):
+        st.session_state['_page'] = "Book Match"
+        st.rerun()
+
     st.markdown("---")
 
     if is_authenticated():
@@ -352,6 +368,7 @@ with st.sidebar:
         for p in SECTION_WITNESS:    section_map[p] = ("The witness",      "#888")
         for p in SECTION_FORGOTTEN:  section_map[p] = ("What you forgot",  "#888")
         for p in SECTION_DARK_SIDE:  section_map[p] = ("The dark side",    "#888")
+        for p in SECTION_BEYOND:     section_map[p] = ("Beyond music",     "#888")
 
         current_section = ""
         for p in nav_pages:
@@ -379,6 +396,12 @@ with st.sidebar:
 # ── ROUTING ───────────────────────────────────────────────────────────────────
 
 page = st.session_state.get('_page', 'Overview')
+
+# Book Match needs no Spotify data — bypass the data_loaded gate entirely.
+if page == "Book Match":
+    import book_match.page as book_match_page
+    book_match_page.render(None)
+    st.stop()
 
 if not st.session_state.data_loaded and not is_authenticated():
     import landing
