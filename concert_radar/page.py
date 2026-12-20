@@ -9,6 +9,7 @@ import pandas as pd
 
 from concert_radar import pipeline as pipeline_mod
 from concert_radar import export as export_mod
+from concert_radar import ignore_list as ignore_list_mod
 from concert_radar.sources import bandsintown, songkick
 
 VIOLET       = "#7C3AED"
@@ -65,6 +66,24 @@ def render(dfm=None):
     if dfm is None or dfm.empty:
         st.warning("Upload your Extended History zip to enable Concert Radar.")
         return
+
+    with st.expander("Exclude artists (shared account, wrong attribution, etc.)"):
+        st.caption(
+            "Spotify history can't tell your own listening apart from a kid's or a "
+            "guest's on a shared account. Add an artist here once and it's dropped "
+            "from \"my artists\" and the similar-artist expansion for good — not just "
+            "this session. Stored in concert_radar/ignored_artists.yaml."
+        )
+        current_ignored = ignore_list_mod.load_ignored_display()
+        ignored_text = st.text_area(
+            "One artist per line", value="\n".join(current_ignored),
+            key="cr_ignored_text", height=100,
+        )
+        if st.button("Save exclusion list", key="cr_save_ignored"):
+            new_list = [line.strip() for line in ignored_text.split("\n") if line.strip()]
+            saved = ignore_list_mod.save_ignored(new_list)
+            st.session_state.pop("cr_result", None)  # force a re-run with the new list
+            st.success("Saved: " + (", ".join(saved) if saved else "(empty list)"))
 
     col1, col2, col3 = st.columns([2, 1, 1])
     with col1:

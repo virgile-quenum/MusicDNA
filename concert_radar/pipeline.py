@@ -15,6 +15,7 @@ from concert_radar import profile as profile_mod
 from concert_radar import similar as similar_mod
 from concert_radar import matching
 from concert_radar import region as region_mod
+from concert_radar import ignore_list as ignore_list_mod
 from concert_radar.sources import bandsintown, songkick
 
 
@@ -54,7 +55,8 @@ def _genre_fits(performer_name, other_names):
 def run_pipeline(dfm, region_name="Île-de-France", months_ahead=4,
                   top_rank_limit=profile_mod.DEFAULT_TOP_RANK_LIMIT,
                   min_hours=profile_mod.DEFAULT_MIN_HOURS,
-                  top_similar_count=100, use_songkick=None):
+                  top_similar_count=100, use_songkick=None,
+                  ignored_artists=None):
     """
     Returns a dict:
       {
@@ -64,10 +66,20 @@ def run_pipeline(dfm, region_name="Île-de-France", months_ahead=4,
         "kpis": {events_collected, sources_used, sources_failed, matches_per_tab},
         "artist_profile": DataFrame,  # full affinity table, for debugging/export
       }
+
+    `ignored_artists`: optional set of normalised artist names to drop
+    before any scoring happens — see concert_radar/ignore_list.py. Pass
+    None to load the persisted list (concert_radar/data/ignored_artists.yaml)
+    automatically; pass an explicit set (even empty) to override it.
     """
     today = datetime.date.today()
     date_from = today.isoformat()
     date_to = (today + datetime.timedelta(days=30 * months_ahead)).isoformat()
+
+    # ── Phase 0: drop manually-ignored artists (shared account, wrong
+    #    attribution, etc.) before anything else sees them ─────────────
+    ignored = ignore_list_mod.load_ignored() if ignored_artists is None else ignored_artists
+    dfm = ignore_list_mod.filter_dataframe(dfm, ignored=ignored)
 
     # ── Phase 1: listener profile ────────────────────────────────────────
     artist_profile = profile_mod.build_artist_profile(
