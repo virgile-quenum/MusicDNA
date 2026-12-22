@@ -171,8 +171,10 @@ def build_artist_profile(dfm, top_rank_limit=DEFAULT_TOP_RANK_LIMIT,
             "status", "status_reason", "eligible",
         ])
 
-    ts_tz = df["ts"].dt.tz if hasattr(df["ts"], "dt") else None
-    now = now or (pd.Timestamp.now(tz=ts_tz) if ts_tz else pd.Timestamp.now())
+    # "Last 12 months" is counted back from the end of the export, not from
+    # today: exports are often months old, and counting from today would make
+    # recent favourites look abandoned.
+    now = now or df["ts"].max()
     cutoff_12m = now - pd.Timedelta(days=365)
 
     grouped = df.groupby("artistName").agg(
@@ -201,8 +203,10 @@ def build_artist_profile(dfm, top_rank_limit=DEFAULT_TOP_RANK_LIMIT,
 
     overrides = load_overrides()
     statuses, reasons = [], []
-    for artist in grouped["artist"]:
-        if check_life_span:
+    for rank, artist in enumerate(grouped["artist"], 1):
+        # One MusicBrainz call per second: only look up artists that can
+        # actually be eligible, not the thousands below the cut-off.
+        if check_life_span and rank <= top_rank_limit:
             status, reason = artist_status(artist, overrides)
         else:
             status, reason = "unknown", ""

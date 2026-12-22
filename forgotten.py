@@ -112,21 +112,18 @@ def render(dfm):
         track_ts["key"] = track_ts["trackName"] + "|||" + track_ts["artistName"]
 
         obsessions = []
-        for key, grp in track_ts.groupby("key"):
+        for key, grp in track_ts[track_ts.groupby("key")["ts"].transform("size") >= 10].groupby("key"):
             if len(grp) < 10: continue
             grp_s     = grp.sort_values("ts")
             first     = grp_s["ts"].iloc[0]
             last      = grp_s["ts"].iloc[-1]
             span_days = (last - first).days
             if span_days == 0: continue
-            peak_plays = 0
-            peak_start = None
-            for _, row_ts in grp_s.iterrows():
-                window_end   = row_ts["ts"] + pd.DateOffset(days=90)
-                window_plays = ((grp_s["ts"] >= row_ts["ts"]) & (grp_s["ts"] <= window_end)).sum()
-                if window_plays > peak_plays:
-                    peak_plays = window_plays
-                    peak_start = row_ts["ts"]
+            times  = grp_s["ts"].to_numpy()
+            counts = (times.searchsorted(times + pd.Timedelta(days=90).to_timedelta64(), side="right")
+                      - times.searchsorted(times, side="left"))
+            peak_plays = int(counts.max())
+            peak_start = grp_s["ts"].iloc[int(counts.argmax())]
             if peak_plays < 10: continue
             if last >= cutoff_1y: continue
             parts = key.split("|||")
@@ -309,7 +306,7 @@ def render(dfm):
         track_ts2["key"] = track_ts2["trackName"] + "|||" + track_ts2["artistName"]
 
         capsules = []
-        for key, grp in track_ts2.groupby("key"):
+        for key, grp in track_ts2[track_ts2.groupby("key")["ts"].transform("size") >= 5].groupby("key"):
             if len(grp) < 5: continue
             first = grp["ts"].min()
             last  = grp["ts"].max()

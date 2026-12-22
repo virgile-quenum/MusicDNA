@@ -92,7 +92,7 @@ def _detect_silence(df):
     return events
 
 def _detect_artist_abandonment(df):
-    df_c = df[~df['artistName'].apply(_is_kids)]
+    df_c = df[~df['artistName'].isin([a for a in df['artistName'].unique() if _is_kids(a)])]
     yr_max = int(df_c['year'].max())
     artist_years = df_c.groupby('artistName')['year'].agg(['min','max'])
     artist_h = df_c.groupby('artistName')['ms'].sum() / 3600000
@@ -123,32 +123,34 @@ def _detect_repeat_obsessions(df):
     df_s = df.sort_values('ts')
     events = []
     checked = set()
-    for (track, artist), grp in df_s.groupby(['trackName','artistName']):
+    plays = df_s.groupby(['trackName','artistName'])['ts'].transform('size')
+    for (track, artist), grp in df_s[plays >= 15].groupby(['trackName','artistName']):
         if len(grp) < 15: continue
         if artist in checked: continue
-        grp = grp.sort_values('ts')
-        for i in range(len(grp)):
-            window_end = grp['ts'].iloc[i] + pd.Timedelta(days=30)
-            window = grp[(grp['ts'] >= grp['ts'].iloc[i]) & (grp['ts'] <= window_end)]
-            if len(window) >= 15:
-                ym = grp['ts'].iloc[i].strftime('%Y-%m')
-                yr = int(ym[:4])
-                period = grp['ts'].iloc[i].strftime('%B %Y')
-                events.append({
-                    'date': ym, 'year': yr,
-                    'type': 'obsession', 'color': RED, 'icon': '🔁',
-                    'title': '"' + track + '" — ' + str(len(window)) + "x in 30 days",
-                    'body': (
-                        str(len(window)) + " times in a single month. "
-                        + period + ". "
-                        "That is not listening — that is searching. "
-                        "You were looking for something in this song. "
-                        "Only you know if you found it."
-                    ),
-                    'intensity': len(window) / 20,
-                })
-                checked.add(artist)
-                break
+        # grp is already in date order; count plays in the 30 days after each one
+        times = grp['ts'].to_numpy()
+        first = times.searchsorted(times, side='left')
+        counts = times.searchsorted(times + pd.Timedelta(days=30).to_timedelta64(), side='right') - first
+        for i in (counts >= 15).nonzero()[0]:
+            n = int(counts[i])
+            ym = grp['ts'].iloc[i].strftime('%Y-%m')
+            yr = int(ym[:4])
+            period = grp['ts'].iloc[i].strftime('%B %Y')
+            events.append({
+                'date': ym, 'year': yr,
+                'type': 'obsession', 'color': RED, 'icon': '🔁',
+                'title': '"' + track + '" — ' + str(n) + "x in 30 days",
+                'body': (
+                    str(n) + " times in a single month. "
+                    + period + ". "
+                    "That is not listening — that is searching. "
+                    "You were looking for something in this song. "
+                    "Only you know if you found it."
+                ),
+                'intensity': n / 20,
+            })
+            checked.add(artist)
+            break
     return sorted(events, key=lambda x: -x['intensity'])[:5]
 
 def _detect_time_shift(df):
@@ -182,7 +184,7 @@ def _detect_time_shift(df):
     return events[:2]
 
 def _detect_style_shift(df):
-    df_c = df[~df['artistName'].apply(_is_kids)]
+    df_c = df[~df['artistName'].isin([a for a in df['artistName'].unique() if _is_kids(a)])]
     events = []
     prev_top = None
     for yr in sorted(df_c['year'].unique()):

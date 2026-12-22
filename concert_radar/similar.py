@@ -22,8 +22,10 @@ def _fetch_similar_raw(artist_name):
     data = lastfm._call("artist.getsimilar", {
         "artist": artist_name, "autocorrect": 1, "limit": SIMILAR_PER_SEED,
     })
+    if data is None:
+        return None   # missing key or outage: don't cache an empty answer for 30 days
     similar = []
-    if data and "similarartists" in data:
+    if "similarartists" in data:
         for a in data["similarartists"].get("artist", []):
             similar.append({
                 "name":  a.get("name", ""),
@@ -40,7 +42,7 @@ def get_similar_cached(artist_name):
 
 
 def build_similar_artists(my_artists_df, known_hours_threshold=0.5,
-                           top_seed_count=TOP_SEED_COUNT):
+                           top_seed_count=TOP_SEED_COUNT, all_artists_df=None):
     """
     my_artists_df: output of profile.build_artist_profile (needs columns
     artist, affinity_score, total_hours), already filtered to eligible rows
@@ -60,10 +62,12 @@ def build_similar_artists(my_artists_df, known_hours_threshold=0.5,
             "parent_affinity", "similar_score",
         ])
 
-    known_hours = dict(zip(
-        my_artists_df["artist"].apply(normalise_name),
-        my_artists_df["total_hours"],
-    ))
+    # Everything the user has played counts as known, not just the eligible top.
+    known_df = my_artists_df if all_artists_df is None else all_artists_df
+    known_hours = {}
+    for name, hours in zip(known_df["artist"], known_df["total_hours"]):
+        key = normalise_name(name)
+        known_hours[key] = known_hours.get(key, 0.0) + hours
 
     seeds = my_artists_df.sort_values("affinity_score", ascending=False).head(top_seed_count)
 
