@@ -1,0 +1,188 @@
+"""
+storage.py : profils et données enregistrées.
+
+Ce qui est stocké : le résultat du tri de l'export (écoutes, podcasts, likes,
+playlists) et les réglages du profil. L'archive d'origine n'est jamais
+enregistrée : l'export "compte" de Spotify contient aussi l'adresse, les
+paiements et les messages, dont l'app n'a pas besoin.
+
+Où : MUSICDNA_DATA_DIR, sinon le volume Railway (variable posée par Railway),
+sinon ./data. Sans volume, tout disparaît au redéploiement : voir persistent().
+"""
+
+import contextlib
+import gzip
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import sqlite3
+import time
+
+import pandas as pd
+
+MIN_PASSWORD = 8
+MAX_FAILS = 8
+LOCK_SECONDS = 15 * 60
+_FRAMES = ("dfm", "dfd", "dfp")
+
+
+def data_dir():
+    path = (os.environ.get("MUSICDNA_DATA_DIR")
+            or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+            or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def persistent():
+    return bool(os.environ.get("MUSICDNA_DATA_DIR")
+                or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH"))
+
+
+def invite_code():
+    return os.environ.get("INVITE_CODE", "").strip()
+
+
+def profiles_enabled():
+    """Sans code d'invitation, n'importe qui pourrait créer un profil."""
+    return bool(invite_code())
+
+
+def check_invite(code):
+    ok = profiles_enabled() and hmac.compare_digest(
+        (code or "").strip().encode(), invite_code().encode())
+    if not ok:
+        time.sleep(1)
+    return ok
+
+
+@contextlib.contextmanager
+def _db():
+    conn = sqlite3.connect(os.path.join(data_dir(), "profiles.sqlite"), timeout=10)
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS profiles ("
+            " id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT UNIQUE NOT NULL,"
+            " salt BLOB NOT NULL, pw BLOB NOT NULL,"
+            " fails INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS settings ("
+            " profile_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,"
+            " PRIMARY KEY (profile_id, key))")
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def _key(name):
+    return " ".join((name or "").split()).casefold()
+
+
+def create_profile(name, password, code):
+    """Renvoie (profil, erreur) ; un seul des deux est rempli."""
+    name = " ".join((name or "").split())
+    if not check_invite(code):
+        return None, "Ce code d'invitation n'est pas le bon."
+    if not 2 <= len(name) <= 40:
+        return None, "Choisis un prénom ou un pseudo de 2 à 40 caractères."
+    if len(password or "") < MIN_PASSWORD:
+        return None, "Le mot de passe doit faire au moins %d caractères." % MIN_PASSWORD
+    salt, pid = secrets.token_bytes(16), secrets.token_hex(16)
+    try:
+        with _db() as conn:
+            conn.execute(
+                "INSERT INTO profiles (id, name, name_key, salt, pw) VALUES (?,?,?,?,?)",
+                (pid, name, _key(name), salt, _hash(password, salt)))
+    except sqlite3.IntegrityError:
+        return None, "Ce nom est déjà pris. Ajoute une initiale, par exemple."
+    return {"id": pid, "name": name}, None
+
+
+def login(name, password):
+    """Renvoie (profil, erreur). Même message que le nom existe ou non."""
+    bad = "Nom ou mot de passe incorrect."
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT id, name, salt, pw, fails, locked_until FROM profiles WHERE name_key=?",
+            (_key(name),)).fetchone()
+        if not row:
+            _hash(password or "", b"0" * 16)
+            return None, bad
+        pid, display, salt, pw, fails, locked = row
+        if locked > time.time():
+            return None, "Trop d'essais. Réessaie dans 15 minutes."
+        if hmac.compare_digest(_hash(password or "", salt), pw):
+            conn.execute("UPDATE profiles SET fails=0, locked_until=0 WHERE id=?", (pid,))
+            return {"id": pid, "name": display}, None
+        fails += 1
+        lock = time.time() + LOCK_SECONDS if fails >= MAX_FAILS else 0
+        conn.execute("UPDATE profiles SET fails=?, locked_until=? WHERE id=?",
+                     (0 if lock else fails, lock, pid))
+        return None, bad
+
+
+def get_setting(pid, key, default=None):
+    with _db() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE profile_id=? AND key=?",
+                           (pid, key)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def set_setting(pid, key, value):
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO settings (profile_id, key, value) VALUES (?,?,?)"
+            " ON CONFLICT(profile_id, key) DO UPDATE SET value=excluded.value",
+            (pid, key, json.dumps(value, ensure_ascii=False)))
+
+
+def _history_dir(pid):
+    return os.path.join(data_dir(), "history", pid)
+
+
+def save_history(pid, parsed):
+    """Écrit dans un dossier temporaire puis bascule, pour ne jamais laisser
+    un historique à moitié enregistré."""
+    final = _history_dir(pid)
+    tmp = final + ".tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    for name in _FRAMES:
+        df = parsed.get(name)
+        if df is not None and not df.empty:
+            df.to_parquet(os.path.join(tmp, name + ".parquet"), index=False)
+    with gzip.open(os.path.join(tmp, "library.json.gz"), "wt", encoding="utf-8") as f:
+        json.dump({k: parsed.get(k) for k in ("lib", "playlists", "mode")}, f)
+    shutil.rmtree(final, ignore_errors=True)
+    os.replace(tmp, final)
+
+
+def load_history(pid):
+    folder = _history_dir(pid)
+    if not os.path.exists(os.path.join(folder, "library.json.gz")):
+        return None
+    with gzip.open(os.path.join(folder, "library.json.gz"), "rt", encoding="utf-8") as f:
+        parsed = json.load(f)
+    for name in _FRAMES:
+        path = os.path.join(folder, name + ".parquet")
+        parsed[name] = pd.read_parquet(path) if os.path.exists(path) else pd.DataFrame()
+    return parsed
+
+
+def delete_history(pid):
+    shutil.rmtree(_history_dir(pid), ignore_errors=True)
+
+
+def delete_profile(pid):
+    delete_history(pid)
+    with _db() as conn:
+        conn.execute("DELETE FROM settings WHERE profile_id=?", (pid,))
+        conn.execute("DELETE FROM profiles WHERE id=?", (pid,))

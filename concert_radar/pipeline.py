@@ -76,7 +76,8 @@ def run_pipeline(dfm, region_name="Île-de-France", months_ahead=4,
     my_artists_profile = artist_profile[artist_profile["eligible"]].reset_index(drop=True)
 
     # ── Phase 2: similar artists ──────────────────────────────────────────
-    similar_df = similar_mod.build_similar_artists(my_artists_profile)
+    similar_df = similar_mod.build_similar_artists(
+        my_artists_profile, all_artists_df=artist_profile)
     similar_names = similar_df["similar_artist"].head(top_similar_count).tolist()
 
     # ── Phase 3: event collection ──────────────────────────────────────────

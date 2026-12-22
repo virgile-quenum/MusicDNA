@@ -1,4 +1,5 @@
 __pycache__/
 *.pyc
 .env
-concert_radar/data/
+.pytest_cache/
+data/

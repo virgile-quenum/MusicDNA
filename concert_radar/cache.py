@@ -14,8 +14,10 @@ import sqlite3
 import time
 import threading
 
+import storage
+
 _LOCK = threading.Lock()
-_DB_PATH = os.path.join(os.path.dirname(__file__), "data", "cache.sqlite")
+_DB_PATH = os.path.join(storage.data_dir(), "cache_concerts.sqlite")
 
 
 def _ensure_db():

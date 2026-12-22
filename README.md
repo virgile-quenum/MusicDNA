@@ -1,11 +1,46 @@
 # MusicDNA
 your stream Analysis by DhalsimStream
 
+App perso, à partager avec des proches : goûts, évolution, podcasts, découvertes
+(artistes, concerts, livres) et portrait, à partir des exports Spotify.
+
+## Mise en ligne (Railway)
+
+1. Ajouter un **volume** au service. Railway fournit son chemin à l'app, qui y
+   range profils, historiques et caches. Sans volume, tout est perdu à chaque
+   déploiement.
+2. Définir `INVITE_CODE` (long et difficile à deviner). L'app devient réservée
+   aux profils, et le lien à envoyer est `https://<adresse>/?invite=<code>`.
+   Sans cette variable, l'app est ouverte à tous et n'enregistre rien.
+
+| Variable | Sert à |
+|---|---|
+| `INVITE_CODE` | Activer les profils et fermer l'accès |
+| `LASTFM_API_KEY` | Artistes à découvrir |
+| `BANDSINTOWN_APP_ID` | Concerts |
+| `ANTHROPIC_API_KEY` | Portrait rédigé et conseils de lecture |
+| `ANTHROPIC_MODEL` | Facultatif, modèle utilisé pour les livres |
+| `GOOGLE_BOOKS_API_KEY` | Facultatif, plus de recherches de livres |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `REDIRECT_URI` | Facultatif, Spotify en direct (5 personnes maximum) |
+| `MUSICDNA_TZ` | Facultatif, fuseau horaire (`Europe/Paris` par défaut) |
+
+## Organisation du code
+
+- `app.py` : navigation. Une page = une ligne dans `SECTIONS`.
+- `parsing.py` : lecture des exports. `storage.py` : profils et données.
+- `exclusions.py` : filtre "Pas moi", appliqué avant toute analyse.
+- `mon_evolution.py`, `decouvrir.py`, `miroir.py`, `book_match/`, `concert_radar/`.
+
+L'archive envoyée par Spotify n'est jamais enregistrée : elle contient aussi
+l'adresse, les paiements et les messages. Seul le résultat du tri est gardé.
+
+Tests : `pip install -r requirements.txt pytest && pytest`
+
 ## Concert Radar
 
 Lists upcoming concerts near a chosen city/region (default: Île-de-France)
-matched to what you actually listen to — not what's trending. New nav
-section "Live", page `Concert Radar`.
+matched to what you actually listen to — not what's trending. Page
+`À découvrir > Concerts`.
 
 ### Setup
 
