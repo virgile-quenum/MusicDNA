@@ -42,13 +42,36 @@ def persistent():
                 or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH"))
 
 
+def _auto_invite():
+    """Sans INVITE_CODE mais avec un volume Railway, l'app gère l'accès seule :
+    le premier profil créé est le propriétaire, les suivants ont besoin du code
+    tiré au hasard qu'il peut partager."""
+    return not os.environ.get("INVITE_CODE", "").strip() and bool(
+        os.environ.get("RAILWAY_VOLUME_MOUNT_PATH"))
+
+
 def invite_code():
-    return os.environ.get("INVITE_CODE", "").strip()
+    code = os.environ.get("INVITE_CODE", "").strip()
+    if code or not _auto_invite():
+        return code
+    with _db() as conn:
+        conn.execute("INSERT OR IGNORE INTO settings (profile_id, key, value) VALUES ('', 'invite', ?)",
+                     (json.dumps(secrets.token_urlsafe(18)),))
+    return get_setting("", "invite")
 
 
 def profiles_enabled():
     """Sans code d'invitation, n'importe qui pourrait créer un profil."""
-    return bool(invite_code())
+    return _auto_invite() or bool(invite_code())
+
+
+def needs_owner():
+    """Vrai tant que personne n'a créé le premier profil."""
+    return _auto_invite() and not profile_ids()
+
+
+def is_owner(pid):
+    return _auto_invite() and get_setting("", "owner") == pid
 
 
 def check_invite(code):
@@ -89,7 +112,8 @@ def _key(name):
 def create_profile(name, password, code):
     """Renvoie (profil, erreur) ; un seul des deux est rempli."""
     name = " ".join((name or "").split())
-    if not check_invite(code):
+    first = needs_owner()
+    if not first and not check_invite(code):
         return None, "Ce code d'invitation n'est pas le bon."
     if not 2 <= len(name) <= 40:
         return None, "Choisis un prénom ou un pseudo de 2 à 40 caractères."
@@ -97,10 +121,18 @@ def create_profile(name, password, code):
         return None, "Le mot de passe doit faire au moins %d caractères." % MIN_PASSWORD
     salt, pid = secrets.token_bytes(16), secrets.token_hex(16)
     try:
+        hashed = _hash(password, salt)
         with _db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            # Revérifié sous verrou : deux premiers profils simultanés sont exclus.
+            if first and conn.execute("SELECT 1 FROM profiles").fetchone():
+                return None, "Ce code d'invitation n'est pas le bon."
             conn.execute(
                 "INSERT INTO profiles (id, name, name_key, salt, pw) VALUES (?,?,?,?,?)",
-                (pid, name, _key(name), salt, _hash(password, salt)))
+                (pid, name, _key(name), salt, hashed))
+            if first:
+                conn.execute("INSERT OR REPLACE INTO settings (profile_id, key, value)"
+                             " VALUES ('', 'owner', ?)", (json.dumps(pid),))
     except sqlite3.IntegrityError:
         return None, "Ce nom est déjà pris. Ajoute une initiale, par exemple."
     return {"id": pid, "name": name}, None

@@ -220,3 +220,23 @@ def test_signup_then_login_keeps_answers(data):
     at.text_input("login_pw").set_value("motdepasse")
     next(b for b in at.button if b.label == "Entrer").click().run()
     assert at.session_state["profile"]["name"] == "Ana"
+
+
+def test_first_profile_owns_the_app_then_invites(data, monkeypatch):
+    monkeypatch.delenv("INVITE_CODE")
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(data))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception and "su_code" not in {t.key for t in at.text_input} and not at.metric
+    at.text_input("su_name").set_value("Ana")
+    at.text_input("su_pw").set_value("motdepasse")
+    next(b for b in at.button if b.label == "Créer").click().run()
+    assert not at.exception
+    pid, code = at.session_state["profile"]["id"], storage.invite_code()
+    assert storage.is_owner(pid) and len(code) >= 20 and storage.invite_code() == code
+    assert any(code in c.value for c in at.code)
+    for wrong in ("", None, "faux"):
+        assert storage.create_profile("Bob", "motdepasse", wrong)[0] is None
+    bob = storage.create_profile("Bob", "motdepasse", code)[0]
+    assert bob and not storage.is_owner(bob["id"])
+    gate = AppTest.from_file(APP, default_timeout=60).run()
+    assert "su_code" in {t.key for t in gate.text_input}
