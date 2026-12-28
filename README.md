@@ -31,7 +31,8 @@ App perso, à partager avec des proches : goûts, évolution, podcasts, découve
 ## Organisation du code
 
 - `app.py` : navigation. Une page = une ligne dans `SECTIONS`.
-- `parsing.py` : lecture des exports. `storage.py` : profils et données.
+- `parsing.py` : lecture des exports, fichier par fichier. `storage.py` : profils et données.
+- `memory.py` : rend la mémoire au système (plan gratuit : 0,5 Go).
 - `exclusions.py` : filtre "Pas moi", appliqué avant toute analyse.
 - `mon_evolution.py`, `decouvrir.py`, `miroir.py`, `book_match/`, `concert_radar/`.
 

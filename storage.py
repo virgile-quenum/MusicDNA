@@ -19,6 +19,7 @@ import os
 import secrets
 import shutil
 import sqlite3
+import threading
 import time
 
 import pandas as pd
@@ -207,6 +208,44 @@ def finish(pid, key, ok):
             conn.execute("DELETE FROM settings WHERE profile_id=? AND key=?", (pid, key))
 
 
+OAUTH_SECONDS = 3600
+
+
+def open_ticket(pid):
+    """Billet à usage unique : au retour de Spotify la page est rechargée, il
+    permet de retrouver le profil sans redemander le mot de passe."""
+    ticket = secrets.token_urlsafe(32)
+    now = time.time()
+    with _db() as conn:
+        for key, value in conn.execute(
+                "SELECT key, value FROM settings WHERE profile_id='' AND key LIKE 'oauth:%'").fetchall():
+            if json.loads(value)["at"] < now - OAUTH_SECONDS:
+                conn.execute("DELETE FROM settings WHERE profile_id='' AND key=?", (key,))
+        conn.execute("INSERT INTO settings (profile_id, key, value) VALUES ('', ?, ?)",
+                     (_ticket_key(ticket), json.dumps({"pid": pid, "at": now})))
+    return ticket
+
+
+def _ticket_key(ticket):
+    return "oauth:" + hashlib.sha256((ticket or "").encode()).hexdigest()
+
+
+def use_ticket(ticket):
+    """Renvoie le profil du billet et le détruit ; None s'il n'est plus valable."""
+    with _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        key = _ticket_key(ticket)
+        row = conn.execute("SELECT value FROM settings WHERE profile_id='' AND key=?", (key,)).fetchone()
+        if not row:
+            return None
+        conn.execute("DELETE FROM settings WHERE profile_id='' AND key=?", (key,))
+        data = json.loads(row[0])
+        if data["at"] < time.time() - OAUTH_SECONDS:
+            return None
+        found = conn.execute("SELECT id, name FROM profiles WHERE id=?", (data["pid"],)).fetchone()
+    return {"id": found[0], "name": found[1]} if found else None
+
+
 def _history_dir(pid):
     return os.path.join(data_dir(), "history", pid)
 
@@ -228,10 +267,30 @@ def save_history(pid, parsed):
     os.replace(tmp, final)
 
 
+_shared = {}
+_shared_lock = threading.Lock()
+
+
 def load_history(pid):
+    """Un même historique ouvert dans deux onglets n'est chargé qu'une fois : à
+    ne jamais modifier sur place."""
+    path = os.path.join(_history_dir(pid), "library.json.gz")
+    with _shared_lock:
+        if not os.path.exists(path):
+            _shared.pop(pid, None)
+            return None
+        stat = os.stat(path)
+        version = (path, stat.st_mtime_ns, stat.st_ino)
+        if _shared.get(pid, (None,))[0] != version:
+            _shared.pop(pid, None)
+            while len(_shared) >= 2:
+                _shared.pop(next(iter(_shared)))
+            _shared[pid] = (version, _read_history(pid))
+        return dict(_shared[pid][1])
+
+
+def _read_history(pid):
     folder = _history_dir(pid)
-    if not os.path.exists(os.path.join(folder, "library.json.gz")):
-        return None
     with gzip.open(os.path.join(folder, "library.json.gz"), "rt", encoding="utf-8") as f:
         parsed = json.load(f)
     for name in _FRAMES:

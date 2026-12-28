@@ -5,9 +5,10 @@ import streamlit as st
 
 import account
 import exclusions
+import memory
 import prefs
 import storage
-from spotify_auth import get_auth_url, handle_callback, is_authenticated, render_connect_button
+from spotify_auth import handle_callback, is_authenticated
 
 st.set_page_config(page_title="MusicDNA", page_icon="🎵",
                    layout="wide", initial_sidebar_state="auto")
@@ -56,6 +57,7 @@ SECTIONS = {
         ("Artistes et titres",  "artists",          ("df",)),
         ("Likes",               "likes_autopsy",    ("dfm", "lib", "dfd")),
         ("Playlists",           "playlist_autopsy", ("dfm", "playlists")),
+        ("En direct",           "spotify_mode",     ()),   # demande Spotify connecté
     ],
     "Mon évolution": [
         ("Année par année",     "mon_evolution",    ("dfm", "dfp")),
@@ -83,7 +85,7 @@ SECTIONS = {
         ("Hall of Shame",       "hall_of_shame",    ("dfm", "lib", "playlists")),
     ],
 }
-NO_DATA_NEEDED = {"book_match.page"}
+NO_DATA_NEEDED = {"book_match.page", "spotify_mode"}
 
 # Résultats calculés par les pages : à refaire dès que les données changent.
 DERIVED = ("score", "who_traits", "who_narrative", "who_moments", "cr_result",
@@ -118,23 +120,14 @@ with st.sidebar:
             d["ts"].min().strftime("%d/%m/%Y"), d["ts"].max().strftime("%d/%m/%Y"),
             d["ms"].sum() / 3_600_000))
     if st.session_state.get("raw"):
+        account.render_spotify()
+        with st.expander("Mes fichiers Spotify"):
+            account.render_upload()
         st.markdown("**Pas moi**")
         account.render_not_me(st.session_state["raw"])
         kids_on = st.toggle("Inclure les contenus pour enfants", value=False)
-        with st.expander("Mettre à jour mes données"):
-            account.render_upload()
     else:
         kids_on = False
-    if is_authenticated():
-        st.markdown("**Spotify en direct**")
-        st.caption("Connecté.")
-        if st.button("Déconnecter Spotify", use_container_width=True):
-            del st.session_state["spotify_token"]
-            st.rerun()
-    elif get_auth_url() != "#":
-        st.markdown("**Spotify en direct**")
-        st.caption("Facultatif, 5 personnes maximum. Il faudra te reconnecter à ton profil au retour.")
-        render_connect_button("Connecter Spotify")
 
 # ── Navigation principale ─────────────────────────────────────────────────────
 section = st.segmented_control("Rubrique", list(SECTIONS), default="Mes goûts",
@@ -156,6 +149,7 @@ if not has_data and module not in NO_DATA_NEEDED:
     else:
         import landing
         landing.render()
+        account.render_spotify()
         account.render_upload()
     st.stop()
 
@@ -172,3 +166,5 @@ if has_data:
         who_you_are.prefetch_traits(dfm, dfd)
 
 importlib.import_module(module).render(*[ctx[a] for a in args])
+
+memory.release()

@@ -8,6 +8,7 @@ import streamlit as st
 import parsing
 import prefs
 import storage
+from spotify_auth import get_auth_url, is_authenticated, render_connect_button
 
 
 def _enter(profile):
@@ -55,30 +56,72 @@ PRIVACY = (
     "conseils de lecture. Tu peux tout supprimer à tout moment.")
 
 
+def render_spotify():
+    """Connexion directe au compte Spotify, si elle est configurée."""
+    error = st.session_state.get("oauth_error")
+    if error:
+        st.error("Spotify n'a pas accepté la connexion (%s)." % str(error)[:160])
+    if is_authenticated():
+        st.caption("Compte Spotify connecté. Voir la page Mes goûts > En direct.")
+        if st.button("Déconnecter Spotify", use_container_width=True):
+            del st.session_state["spotify_token"]
+            st.rerun()
+    elif get_auth_url() != "#":
+        render_connect_button("Connecter mon compte Spotify")
+        st.caption("Immédiat : tes tops actuels et tes 50 dernières écoutes. Spotify ne donne pas "
+                   "l'historique complet par ce moyen, d'où les fichiers. Réservé à 5 comptes autorisés.")
+
+
+FILES = (
+    ("long", "1. Historique de streaming étendu",
+     "« Extended streaming history » sur Spotify, reçu sous 30 jours au plus. Le zip contient des fichiers "
+     "Streaming_History_Audio_... Il sert à presque tout : goûts, évolution, podcasts, concerts."),
+    ("court", "2. Données du compte",
+     "« Account data » sur Spotify, reçu en quelques jours. Le zip contient YourLibrary.json et "
+     "Playlist1.json. Il ajoute tes likes, tes playlists et tes écoutes les plus récentes."),
+)
+
+
+def _received(raw):
+    raw = raw or {}
+    return {"long": raw.get("mode") == "extended",
+            "court": bool((raw.get("lib") or {}).get("tracks") or raw.get("playlists"))}
+
+
 def render_upload():
-    st.markdown("**Importer mes données Spotify**")
-    st.caption("Demande-les sur spotify.com/account/privacy : « Données du compte » (rapide) et "
-               "« Historique de streaming étendu » (jusqu'à 30 jours). Dépose ici un zip ou les deux.")
-    files = st.file_uploader("Fichiers zip", type="zip", accept_multiple_files=True,
-                             key="uploads", label_visibility="collapsed")
+    st.markdown("**Importer mes fichiers Spotify**")
+    st.caption("Il y en a deux, à demander sur "
+               "[spotify.com/account/privacy](https://www.spotify.com/account/privacy/). Tu peux en déposer "
+               "un seul et ajouter l'autre plus tard, rien n'est perdu.")
+    done = _received(st.session_state.get("raw"))
+    turn = st.session_state.get("_upload_turn", 0)
+    files = []
+    for kind, title, detail in FILES:
+        st.markdown("**%s** : %s" % (title, "déjà importé" if done[kind] else "à importer"))
+        st.caption(detail)
+        files.append(st.file_uploader(title, type="zip", key="up_%s_%d" % (kind, turn),
+                                      label_visibility="collapsed"))
+    files = [f for f in files if f]
     if files and st.button("Analyser", type="primary", use_container_width=True):
         with st.spinner("Lecture de ton historique..."):
             try:
-                parsed = parsing.parse_zips([f.getvalue() for f in files])
+                parsed = parsing.parse_zips(files)
             except (zipfile.BadZipFile, ValueError, KeyError):
                 st.error("Fichier illisible. Dépose le zip tel que Spotify te l'a envoyé.")
                 return
+            old = st.session_state.get('raw')
             if parsed is None:
                 st.error("Aucune écoute trouvée dans ces fichiers.")
                 return
-            old = st.session_state.get('raw')
             if old:
                 parsed = parsing.merge_exports(old, parsed)
             p = prefs.profile()
             if p:
                 storage.save_history(p['id'], parsed)
+                parsed = storage.load_history(p['id'])
             st.session_state['raw'] = parsed
             st.session_state.pop('_view_key', None)
+            st.session_state['_upload_turn'] = turn + 1   # vide les fichiers déposés
         st.rerun()
 
 

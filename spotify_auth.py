@@ -2,7 +2,11 @@ import streamlit as st
 import requests
 import urllib.parse
 import base64
+import html
+import time
 from datetime import datetime, timedelta
+
+import storage
 
 SCOPES = " ".join([
     "user-read-private",
@@ -30,7 +34,7 @@ def get_config():
             pass
     return client_id, client_secret, redirect_uri
 
-def get_auth_url():
+def get_auth_url(state=None):
     client_id, _, redirect_uri = get_config()
     if not client_id:
         return "#"
@@ -41,12 +45,21 @@ def get_auth_url():
         "scope":         SCOPES,
         "show_dialog":   "true",
     }
+    if state:
+        params["state"] = state
     return "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode(params)
 
 def render_connect_button(label="Connect Spotify"):
-    auth_url = get_auth_url()
+    # Un billet par visite suffit, renouvelé avant son expiration.
+    profile, ticket = st.session_state.get("profile"), None
+    if profile:
+        ticket, made = st.session_state.get("_oauth_ticket", (None, 0))
+        if time.time() - made > storage.OAUTH_SECONDS / 2:
+            ticket = storage.open_ticket(profile["id"])
+            st.session_state["_oauth_ticket"] = (ticket, time.time())
+    auth_url = get_auth_url(ticket)
     st.markdown(
-        "<a href='" + auth_url + "' target='_top' "
+        "<a href='" + html.escape(auth_url, quote=True) + "' target='_top' "
         "style='display:block;width:100%;background:#1DB954;color:#000;"
         "font-weight:800;text-align:center;padding:12px;border-radius:8px;"
         "text-decoration:none;font-size:.95em;margin-bottom:4px;'>"
@@ -131,15 +144,23 @@ def is_authenticated():
 def handle_callback():
     try:
         all_params = dict(st.query_params)
-        if all_params:
-            st.session_state["last_params"] = all_params
+        if all_params.get("state") and ("code" in all_params or "error" in all_params):
+            profile = storage.use_ticket(all_params["state"])
+            if profile:
+                st.session_state["profile"] = profile
+                st.session_state["_prefs"] = {}
+                st.session_state["raw"] = storage.load_history(profile["id"])
+            elif "profile" not in st.session_state:
+                st.session_state["oauth_error"] = "lien de connexion expiré, recommence"
+                st.query_params.clear()
+                return
         if "code" in all_params and "spotify_token" not in st.session_state:
             code = all_params["code"]
             token_data = exchange_code(code)
+            st.query_params.clear()
             if token_data:
                 st.session_state.spotify_token = token_data
-                st.query_params.clear()
-                st.rerun()
+                st.session_state.pop("oauth_error", None)
         if "error" in all_params:
             st.session_state["oauth_error"] = all_params["error"]
             st.query_params.clear()

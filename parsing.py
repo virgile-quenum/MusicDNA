@@ -33,10 +33,7 @@ def parse_ext(r):
         'albumName':  r.get('master_metadata_album_album_name') or '',
         'ms':         r['ms_played'],
         'skipped':    bool(r.get('skipped', False)),
-        'reason_end': r.get('reason_end') or '',
         'shuffle':    bool(r.get('shuffle', False)),
-        'track_uri':  r.get('spotify_track_uri') or '',
-        'platform':   r.get('platform') or '',
     }
 
 
@@ -48,7 +45,7 @@ def parse_std(r):
         'ts': r.get('endTime', ''), 'artistName': r.get('artistName') or '',
         'trackName': r.get('trackName') or '', 'albumName': '',
         'ms': ms, 'skipped': ms < 30000,
-        'reason_end': '', 'shuffle': False, 'track_uri': '', 'platform': '',
+        'shuffle': False,
     }
 
 
@@ -91,24 +88,32 @@ def _norm_ts(ts):
     return ts.replace('T', ' ')[:16]
 
 
-def _complete(long, short):
-    """Ajoute à l'export long les écoutes courtes strictement postérieures."""
-    if not long:
-        return list(short)
-    end = max(_norm_ts(r['ts']) for r in long)
-    return long + [r for r in short if _norm_ts(r['ts']) > end]
+def _after(records, end):
+    """Écoutes courtes strictement postérieures à la fin de l'export long."""
+    return [r for r in records if not end or _norm_ts(r['ts']) > end]
 
 
-def parse_zips(blobs):
-    """blobs : liste de contenus zip. Renvoie None si aucune écoute trouvée."""
-    ext, std, pod_ext, pod_std, lib, playlists = [], [], [], [], {}, []
-    for blob in blobs:
-        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+def _concat(frames):
+    frames = [f for f in frames if not f.empty]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def parse_zips(files):
+    """files : zips (contenu en bytes ou fichier ouvert). None si aucune écoute.
+
+    L'export long est converti fichier par fichier : garder toutes les écoutes
+    en objets Python avant de faire un tableau dépassait la mémoire du serveur."""
+    mine, kids, pods = [], [], []
+    std, pod_std, lib, playlists = [], [], {}, []
+    ext_end = pod_end = ''
+    for file in files:
+        with zipfile.ZipFile(io.BytesIO(file) if isinstance(file, bytes) else file) as z:
             for path in z.namelist():
                 name = path.rsplit('/', 1)[-1]
                 if not name.endswith('.json') or name.startswith('.'):
                     continue
                 if name.startswith('Streaming_History_Audio_'):
+                    ext, pod_ext = [], []
                     for r in json.loads(z.read(path)):
                         rec = parse_ext(r)
                         if rec:
@@ -117,6 +122,11 @@ def parse_zips(blobs):
                             pod = parse_podcast(r)
                             if pod:
                                 pod_ext.append(pod)
+                    ext_end = max([ext_end] + [_norm_ts(r['ts']) for r in ext])
+                    pod_end = max([pod_end] + [_norm_ts(r['ts']) for r in pod_ext])
+                    for part, out in zip((*split(ext), pod_ext), (mine, kids, pods)):
+                        out.append(make_df(part))
+                    del ext, pod_ext
                 elif name.startswith('StreamingHistory_music_') or name in ('StreamingHistory0.json', 'StreamingHistory1.json'):
                     std += [x for x in map(parse_std, json.loads(z.read(path))) if x]
                 elif name.startswith('StreamingHistory_podcast_'):
@@ -129,15 +139,16 @@ def parse_zips(blobs):
                         # "track" est vide pour un épisode ou un fichier local
                         items = [i for i in p.get('items') or [] if i.get('track')]
                         playlists.append(dict(p, items=items))
-    records = _complete(ext, std)
-    if not records:
+    for part, out in zip(split(_after(std, ext_end)), (mine, kids)):
+        out.append(make_df(part))
+    pods.append(make_df(_after(pod_std, pod_end)))
+    dfm, dfd = _concat(mine), _concat(kids)
+    if dfm.empty and dfd.empty:
         return None
-    mine, kids = split(records)
     return {
-        'dfm': make_df(mine), 'dfd': make_df(kids),
-        'dfp': make_df(_complete(pod_ext, pod_std)),
+        'dfm': dfm, 'dfd': dfd, 'dfp': _concat(pods),
         'lib': lib, 'playlists': playlists,
-        'mode': 'extended' if ext else 'standard',
+        'mode': 'extended' if ext_end else 'standard',
     }
 
 
