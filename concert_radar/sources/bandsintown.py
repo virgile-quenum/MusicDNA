@@ -61,8 +61,13 @@ def get_events_for_artist(artist_name, date_from, date_to):
     response dict: {ok, error, events, unknown_artist?}.
     """
     key = "bandsintown:%s:%s:%s" % (artist_name.lower().strip(), date_from, date_to)
-    return cache.cached(key, cache.TTL_BANDSINTOWN_EVENTS,
-                         lambda: _fetch(artist_name, date_from, date_to))
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    result = _fetch(artist_name, date_from, date_to)
+    if result.get("ok"):   # une panne ne doit pas rester en cache 24 h
+        cache.set(key, result, cache.TTL_BANDSINTOWN_EVENTS)
+    return result
 
 
 def _normalise_event(raw, artist_name, region_communes):
@@ -107,6 +112,8 @@ def collect_events(artist_names, date_from, date_to, region_communes,
         result = get_events_for_artist(artist, date_from, date_to)
         if not result.get("ok"):
             stats["errors"].append("%s: %s" % (artist, result.get("error")))
+            if result.get("error") in ("http_401", "http_403"):
+                break   # app_id refusé : inutile d'essayer les autres artistes
             continue
         if result.get("unknown_artist"):
             stats["unknown_artist"] += 1

@@ -87,3 +87,5 @@ TTL_MUSICBRAINZ_LIFESPAN = 30 * 24 * 3600   # life-span rarely changes; cache ge
 TTL_LASTFM_SIMILAR       = 30 * 24 * 3600   # spec: 30 days
 TTL_SONGKICK_PAGE        = 24 * 3600        # spec: 24h
 TTL_BANDSINTOWN_EVENTS   = 24 * 3600        # events change daily (on-sale, sell-outs)
+TTL_TICKETMASTER         = 24 * 3600
+TTL_SONGKICK_ICAL        = 6 * 3600

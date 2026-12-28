@@ -43,7 +43,8 @@ def render_gate():
 PRIVACY = (
     "Ce que l'app garde : tes écoutes, tes likes, tes playlists et tes réglages. Ton fichier d'origine "
     "n'est pas conservé. Les autres profils ne voient rien, mais la personne qui héberge l'app a "
-    "techniquement accès au serveur. Des noms d'artistes sont envoyés à Last.fm, MusicBrainz et Bandsintown ; un résumé "
+    "techniquement accès au serveur. Des noms d'artistes sont envoyés à Last.fm, MusicBrainz et Bandsintown ; "
+    "si tu actives le mail des concerts, ton adresse et la liste envoyée passent par Resend ; un résumé "
     "de tes écoutes ou tes livres sont envoyés à Claude (Anthropic) pour rédiger le portrait et les "
     "conseils de lecture. Tu peux tout supprimer à tout moment.")
 

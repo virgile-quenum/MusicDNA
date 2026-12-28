@@ -144,6 +144,37 @@ def set_setting(pid, key, value):
             (pid, key, json.dumps(value, ensure_ascii=False)))
 
 
+def profile_ids():
+    with _db() as conn:
+        return [r[0] for r in conn.execute("SELECT id FROM profiles")]
+
+
+def claim(pid, key, stale_after=2 * 3600):
+    """Réserve une tâche unique (un envoi par semaine). Renvoie False si elle
+    est déjà faite, ou en cours ailleurs depuis moins de `stale_after`."""
+    now = time.time()
+    with _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT value FROM settings WHERE profile_id=? AND key=?",
+                           (pid, key)).fetchone()
+        if row:
+            state = json.loads(row[0])
+            if state["done"] or now - state["at"] < stale_after:
+                return False
+        conn.execute("INSERT OR REPLACE INTO settings (profile_id, key, value) VALUES (?,?,?)",
+                     (pid, key, json.dumps({"at": now, "done": False})))
+    return True
+
+
+def finish(pid, key, ok):
+    """Clôt une tâche réservée ; en cas d'échec, elle redevient disponible."""
+    if ok:
+        set_setting(pid, key, {"at": time.time(), "done": True})
+    else:
+        with _db() as conn:
+            conn.execute("DELETE FROM settings WHERE profile_id=? AND key=?", (pid, key))
+
+
 def _history_dir(pid):
     return os.path.join(data_dir(), "history", pid)
 
