@@ -313,3 +313,7 @@ def test_page_search_follow_exclude_and_settings(world, member):
     next(m for m in page.multiselect if m.label == "Artistes exclus").set_value(["Erykah Badu"])
     next(b for b in page.button if b.label == "Enregistrer les exclusions").click().run()
     assert not page.exception and storage.get_setting(member, "cr_excluded") == ["Erykah Badu"]
+
+
+def test_only_one_scheduler_per_process(world):
+    assert digest.start_scheduler() is digest.start_scheduler()

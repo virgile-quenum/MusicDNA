@@ -1,0 +1,14 @@
+# Réveille l'app le jeudi matin pour que le mail des concerts parte.
+# 7 h 10 UTC = 8 h 10 à Paris l'hiver, 9 h 10 l'été.
+name: Réveil du jeudi
+on:
+  schedule:
+    - cron: "10 7 * * 4"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  reveil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: curl --fail --silent --show-error --output /dev/null --max-time 90 --retry 5 --retry-delay 20 --retry-all-errors https://musicdna-dhalsimq.up.railway.app/

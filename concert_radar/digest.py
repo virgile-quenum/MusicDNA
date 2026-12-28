@@ -218,14 +218,15 @@ def _loop():
         time.sleep(CHECK_EVERY)
 
 
+_thread = None
+_thread_lock = threading.Lock()
+
+
 def start_scheduler():
-    thread = threading.Thread(target=_loop, name="concert-digest", daemon=True)
-    thread.start()
-    return thread
-
-
-if __name__ == "__main__":
-    # Facultatif, à lancer à côté de Streamlit pour ne pas dépendre d'une
-    # première visite après un redéploiement (voir README).
-    logging.basicConfig(level=logging.INFO)
-    _loop()
+    """Appelé par serve.py et par app.py : un seul planificateur par processus."""
+    global _thread
+    with _thread_lock:
+        if _thread is None or not _thread.is_alive():
+            _thread = threading.Thread(target=_loop, name="concert-digest", daemon=True)
+            _thread.start()
+    return _thread

@@ -69,10 +69,10 @@ depuis le dernier mail et ceux qui sont suivis ; rien à dire, pas de mail.
 
 - Envoi par l'API HTTPS de Resend, car Railway bloque le SMTP hors plan Pro.
 - Le planificateur tourne dans l'app (un volume Railway n'est lisible que par un
-  service). Ne pas activer le mode Serverless, qui endort l'app.
-- Il démarre à la première visite après un déploiement. Pour s'en passer,
-  utiliser cette commande de démarrage :
-  `python -m concert_radar.digest & streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
+  service). Commande de démarrage à utiliser : `python serve.py`.
+- Sur le plan gratuit, l'app s'endort. `.github/workflows/reveil-mail.yml` la
+  réveille le jeudi matin. GitHub coupe les tâches planifiées d'un repo public
+  resté 60 jours sans activité : il suffit alors de la réactiver.
 - Un seul envoi par semaine et par profil, même si les deux tournent.
 
 ### Scoring
