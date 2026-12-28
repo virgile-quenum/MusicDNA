@@ -5,17 +5,17 @@ selected events.
 
 import io
 import uuid
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 
 
 def build_xlsx(my_df, close_df, verify_df):
     """Returns xlsx file bytes with one sheet per tab."""
     buf = io.BytesIO()
     with __import__("pandas").ExcelWriter(buf, engine="openpyxl") as writer:
-        my_df.to_excel(writer, sheet_name="My artists", index=False)
-        close_df.to_excel(writer, sheet_name="Close to my taste", index=False)
-        verify_df.to_excel(writer, sheet_name="To verify", index=False)
-    buf.seek(0)
+        my_df.to_excel(writer, sheet_name="Mes artistes", index=False)
+        close_df.to_excel(writer, sheet_name="Proche de mes goûts", index=False)
+        verify_df.to_excel(writer, sheet_name="À vérifier", index=False)
+        writer.book.properties.creator = "MusicDNA"
     return buf.getvalue()
 
 
@@ -48,14 +48,15 @@ def build_ics(events):
         day = _fmt_date(ev.get("date"))
         if not day:
             continue
-        uid = str(uuid.uuid4())
+        # Identifiant stable : réimporter le fichier met à jour, sans doublon.
+        uid = str(uuid.uuid5(uuid.NAMESPACE_URL, "musicdna:%s:%s" % (day, ev.get("artist", ""))))
         summary = _ics_escape(ev.get("artist", "Concert"))
         location = _ics_escape(", ".join(filter(None, [ev.get("venue"), ev.get("city")])))
         description = _ics_escape(ev.get("ticket_url", ""))
         lines += [
             "BEGIN:VEVENT",
             "UID:%s" % uid,
-            "DTSTAMP:%sT000000Z" % datetime.utcnow().strftime("%Y%m%d"),
+            "DTSTAMP:%sT000000Z" % datetime.now(timezone.utc).strftime("%Y%m%d"),
             "DTSTART;VALUE=DATE:%s" % day,
             "SUMMARY:%s" % summary,
             "LOCATION:%s" % location,

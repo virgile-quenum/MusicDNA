@@ -177,11 +177,9 @@ def classify_match(performer_raw, event_title="", venue_name="",
 # ── Event dedup ──────────────────────────────────────────────────────────────
 
 def _event_key(event):
-    return (
-        str(event.get("date", "")),
-        normalise_name(event.get("venue", "")),
-        normalise_name(event.get("headliner", "")),
-    )
+    # Pas de salle dans la clé : "Zénith Paris - La Villette" et "Le Zénith"
+    # sont le même concert vu par deux sources.
+    return (str(event.get("date", "")), normalise_name(event.get("headliner", "")))
 
 
 def dedupe_events(events):
@@ -196,7 +194,7 @@ def dedupe_events(events):
         key = _event_key(ev)
         if key not in merged:
             merged[key] = dict(ev)
-            merged[key]["sources"] = [ev.get("source")] if ev.get("source") else []
+            merged[key]["sources"] = [ev["source"]] if ev.get("source") else []
             order.append(key)
         else:
             existing = merged[key]

@@ -17,7 +17,10 @@ App perso, à partager avec des proches : goûts, évolution, podcasts, découve
 |---|---|
 | `INVITE_CODE` | Activer les profils et fermer l'accès |
 | `LASTFM_API_KEY` | Artistes à découvrir |
-| `BANDSINTOWN_APP_ID` | Concerts |
+| `TICKETMASTER_API_KEY` | Concerts (source principale), clé gratuite sur developer.ticketmaster.com |
+| `RESEND_API_KEY` | Mail hebdomadaire des concerts, clé sur resend.com |
+| `RESEND_FROM` | Facultatif, expéditeur du mail. Sans domaine vérifié chez Resend, seul le titulaire du compte Resend peut recevoir le mail |
+| `APP_URL` | Facultatif, lien vers l'app dans le mail (par défaut le domaine Railway) |
 | `ANTHROPIC_API_KEY` | Portrait rédigé et conseils de lecture |
 | `ANTHROPIC_MODEL` | Facultatif, modèle utilisé pour les livres |
 | `GOOGLE_BOOKS_API_KEY` | Facultatif, plus de recherches de livres |
@@ -38,44 +41,39 @@ Tests : `pip install -r requirements.txt pytest && pytest`
 
 ## Concert Radar
 
-Lists upcoming concerts near a chosen city/region (default: Île-de-France)
-matched to what you actually listen to — not what's trending. Page
-`À découvrir > Concerts`.
+Page `À découvrir > Concerts` : les concerts à venir en Île-de-France, croisés
+avec les écoutes. Chaque concert peut recevoir un statut (Intéressé, J'y vais,
+Billet pris, Vu, Pas pour moi), gardé dans l'onglet « Mon suivi ».
 
-### Setup
+### Sources
 
-Env vars (Railway → Variables):
-
-| Var | Required | Notes |
+| Source | Activation | Remarque |
 |---|---|---|
-| `BANDSINTOWN_APP_ID` | Yes | Free — register any app name at bandsintown.com/api. Without it, Bandsintown results are empty and the KPI header shows `missing_app_id`. |
-| `LASTFM_API_KEY` | Already required elsewhere in the app | Reused for the "Close to my taste" tab (Last.fm `artist.getSimilar`). |
-| `CONCERT_RADAR_ENABLE_SONGKICK` | No, default off | Set to `true` to turn on the Songkick scraper. See ToS note below before enabling. |
-| `ANTHROPIC_API_KEY` | No, not wired in the MVP | Reserved for the optional V3 LLM disambiguation pass on "To verify" items. |
+| Ticketmaster | `TICKETMASTER_API_KEY` | API officielle. Une recherche par semaine de calendrier autour de Paris, puis croisement local : aucun nom d'artiste n'est envoyé. |
+| Songkick, calendrier personnel | Onglet Réglages de la page | Flux iCal que Songkick propose à chaque membre : dates des artistes suivis et concerts marqués. Ces derniers entrent dans le suivi sans écraser un choix fait dans l'app. |
+| Bandsintown | `BANDSINTOWN_APP_ID` | Accès réservé aux artistes et à leurs représentants. Laisser vide sans accord de Bandsintown. |
+| Songkick, site public | `CONCERT_RADAR_ENABLE_SONGKICK=true` | Lecture automatique des pages, que leurs conditions restreignent, et qui casse si le site change. À laisser éteint : le calendrier personnel la remplace. |
 
-New Python deps: `pyyaml`, `openpyxl`, `beautifulsoup4` (added to `requirements.txt`).
+Une source en panne ne bloque pas les autres, et la page l'indique.
 
-### Sources and their terms-of-service notes
+### Exclusions
 
-- **Bandsintown** — public per-artist events API, used as documented
-  (`GET /artists/{name}/events`). No scraping involved.
-- **Songkick** (feature-flagged, `CONCERT_RADAR_ENABLE_SONGKICK`) — this is
-  an **HTML scrape** of the public metro-area calendar page, not an
-  official API (Songkick's partner API requires an approved application we
-  don't have). Songkick's terms of service restrict automated access; this
-  is built for personal, non-commercial use with a conservative 1
-  req/s-per-host budget, exponential backoff and a 24h cache to minimise
-  load. Turn it on knowing that: (a) it can be blocked or break without
-  notice if Songkick changes its markup, and (b) sustained/commercial use
-  would need Songkick's explicit permission. Off by default for this
-  reason.
-- **Ticketmaster Discovery API** — not implemented yet (V2). Official,
-  keyed, generous free tier — the natural next source, especially for
-  arena-scale Caribbean/Congolese/konpa shows Bandsintown under-covers.
+- « Pas moi » (menu de gauche) : retire l'artiste de toute l'app.
+- « Artistes à ne jamais proposer en concert » (Réglages) : seulement ici.
+- « Pas pour moi » : masque un seul concert.
 
-Each source fails independently: a Bandsintown outage or a missing API key
-never blocks Songkick results (or vice-versa), and the KPI header always
-shows which sources ran and which failed, with the error.
+### Mail du jeudi
+
+À activer par chaque personne dans Réglages. Il contient les nouveaux concerts
+depuis le dernier mail et ceux qui sont suivis ; rien à dire, pas de mail.
+
+- Envoi par l'API HTTPS de Resend, car Railway bloque le SMTP hors plan Pro.
+- Le planificateur tourne dans l'app (un volume Railway n'est lisible que par un
+  service). Ne pas activer le mode Serverless, qui endort l'app.
+- Il démarre à la première visite après un déploiement. Pour s'en passer,
+  utiliser cette commande de démarrage :
+  `python -m concert_radar.digest & streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
+- Un seul envoi par semaine et par profil, même si les deux tournent.
 
 ### Scoring
 
@@ -97,8 +95,8 @@ shows which sources ran and which failed, with the error.
   you played twice from outranking an 80%-match to your most-played artist.
 - **Confidence** (why an event lands in "To verify"): homonym risk (short
   name + genre mismatch), tribute-act wording, venue name that's actually a
-  production/booking company, single-source events with an inconsistent
-  line-up, and artists you listen to for under 1 hour. See
+  production/booking company, being a support act, and artists of yours
+  you listen to for under 1 hour. See
   `concert_radar/matching.py::classify_match` and
   `tests/concert_radar/test_matching.py` for the exact cases this is tuned
   against (Eve at Bataclan vs. Noname at Parc Floral, Maitre Gim's → GIMS,
@@ -113,18 +111,11 @@ shows which sources ran and which failed, with the error.
   events into the target region (default Île-de-France + départements
   75/77/78/91/92/93/94/95 by postcode prefix).
 
-### Not built yet (V2/V3 — stubbed, see code comments for interfaces)
+### Pas encore fait
 
-- Ticketmaster Discovery API source.
-- Venue-scraper framework (New Morning, La Cigale, Cabaret Sauvage, Le
-  Trabendo, La Marbrerie, Le Tamanoir, La Cave Argenteuil, Paul B, Le 360
-  Paris Music Factory) and seasonal-festival adapters (Villes des Musiques
-  du Monde, Africolor, Blues sur Seine, Jazz sur Seine, Sons d'hiver).
-- Niche genre agendas (reggae.fr, bizouk.com).
-- "Small venues & festivals" tab: genre-fit scoring for unmatched events.
-- LLM extractor for unstructured venue pages.
-- Weekly digest, sell-out-risk alerts, multi-city support, price/genre
-  filters.
+- Petites salles et festivals (New Morning, La Marbrerie, Africolor, etc.) et
+  soirées DJ (Shotgun, Resident Advisor), peu présents chez Ticketmaster.
+- Rayon en kilomètres : le filtre se fait par département.
 
 ### Tests
 
@@ -132,6 +123,6 @@ shows which sources ran and which failed, with the error.
 pip install -r requirements.txt pytest
 pytest tests/concert_radar/ -v
 ```
-40 tests, all offline (MusicBrainz/Last.fm calls are mocked or bypassed via
+Tests are all offline (MusicBrainz/Last.fm calls are mocked or bypassed via
 `check_life_span=False` where the test isn't specifically about that
 lookup).

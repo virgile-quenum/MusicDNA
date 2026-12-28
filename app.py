@@ -32,6 +32,16 @@ st.markdown(CSS, unsafe_allow_html=True)
 
 handle_callback()
 
+
+@st.cache_resource
+def _weekly_digest():
+    from concert_radar import digest
+    return digest.start_scheduler()
+
+
+if storage.profiles_enabled():
+    _weekly_digest()
+
 # ── Porte d'entrée ────────────────────────────────────────────────────────────
 # Avec un code d'invitation configuré, l'app est réservée aux profils.
 if storage.profiles_enabled() and not prefs.profile():
