@@ -9,13 +9,14 @@ App perso, à partager avec des proches : goûts, évolution, podcasts, découve
 1. Ajouter un **volume** au service. Railway fournit son chemin à l'app, qui y
    range profils, historiques et caches. Sans volume, tout est perdu à chaque
    déploiement.
-2. Définir `INVITE_CODE` (long et difficile à deviner). L'app devient réservée
-   aux profils, et le lien à envoyer est `https://<adresse>/?invite=<code>`.
-   Sans cette variable, l'app est ouverte à tous et n'enregistre rien.
+2. Créer tout de suite son profil : le premier est propriétaire, et trouve dans
+   le menu le lien pour inviter ses proches. Les suivants ont besoin de ce lien.
+   `INVITE_CODE` permet d'imposer son propre code à la place.
+   Sans volume ni `INVITE_CODE`, l'app est ouverte à tous et n'enregistre rien.
 
 | Variable | Sert à |
 |---|---|
-| `INVITE_CODE` | Activer les profils et fermer l'accès |
+| `INVITE_CODE` | Facultatif avec un volume, impose son propre code d'invitation |
 | `LASTFM_API_KEY` | Artistes à découvrir |
 | `TICKETMASTER_API_KEY` | Concerts (source principale), clé gratuite sur developer.ticketmaster.com |
 | `RESEND_API_KEY` | Mail hebdomadaire des concerts, clé sur resend.com |

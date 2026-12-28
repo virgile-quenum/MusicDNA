@@ -1,5 +1,6 @@
 """account.py : connexion, création de profil, import et suppression des données."""
 
+import os
 import zipfile
 
 import streamlit as st
@@ -22,7 +23,8 @@ def render_gate():
     st.title("MusicDNA")
     st.markdown("Ce que tu écoutes, comment ça change avec le temps, et quoi découvrir ensuite.")
     invited = st.query_params.get("invite", "")
-    order = ["Créer mon profil", "J'ai déjà un profil"] if invited else ["J'ai déjà un profil", "Créer mon profil"]
+    first = storage.needs_owner()
+    order = ["Créer mon profil", "J'ai déjà un profil"] if invited or first else ["J'ai déjà un profil", "Créer mon profil"]
     tabs = dict(zip(order, st.tabs(order)))
     with tabs["J'ai déjà un profil"], st.form("login"):
         name = st.text_input("Prénom ou pseudo", key="login_name")
@@ -31,7 +33,11 @@ def render_gate():
             profile, err = storage.login(name, pw)
             st.error(err) if err else _enter(profile)
     with tabs["Créer mon profil"], st.form("signup"):
-        code = st.text_input("Code d'invitation", value=invited, key="su_code", type="password")
+        if first:
+            st.info("Premier profil : il sera propriétaire de l'app et pourra inviter ses proches.")
+            code = ""
+        else:
+            code = st.text_input("Code d'invitation", value=invited, key="su_code", type="password")
         name = st.text_input("Prénom ou pseudo", key="su_name", max_chars=40)
         pw = st.text_input("Mot de passe (8 caractères minimum)", type="password", key="su_pw")
         st.caption(PRIVACY)
@@ -97,6 +103,12 @@ def render_account():
     st.markdown("Profil : **%s**" % p['name'].replace("*", ""))
     if not storage.persistent():
         st.warning("Aucun volume de stockage n'est configuré : les profils seront perdus au prochain déploiement.")
+    if storage.is_owner(p['id']):
+        with st.expander("Inviter un proche"):
+            st.caption("Envoie ce lien : il permet de créer un profil.")
+            st.code("https://%s/?invite=%s" % (
+                os.environ.get("RAILWAY_PUBLIC_DOMAIN", "<adresse de l'app>"), storage.invite_code()),
+                language=None, wrap_lines=True)
     if st.button("Se déconnecter", use_container_width=True):
         st.session_state.clear()
         st.rerun()
