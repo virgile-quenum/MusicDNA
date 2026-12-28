@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 from collections import Counter
-from spotify_auth import api_get
+from spotify_auth import api_get, is_authenticated
 
 VIOLET       = "#7C3AED"
 VIOLET_LIGHT = "#A78BFA"
@@ -270,48 +270,20 @@ def _render_audio_profile(tracks, all_genres, tr_key):
 # ── main ──────────────────────────────────────────────────────────────────────
 
 def render():
-    st.markdown(
-        "<span style='color:" + VIOLET_LIGHT + ";font-size:.75em;font-weight:700;"
-        "text-transform:uppercase;letter-spacing:.1em;'>Spotify Mode</span>",
-        unsafe_allow_html=True
-    )
-    st.title("Your Music Right Now")
-    st.caption("Spotify snapshot — connect your Extended History zip for the full 12-year analysis.")
-
-    time_range = st.selectbox("Time window",
-                              ["Last 4 weeks", "Last 6 months", "All time"],
-                              key="sm_time_range")
-    tr_map = {"Last 4 weeks": "short_term",
-              "Last 6 months": "medium_term",
-              "All time": "long_term"}
-    tr_key = tr_map[time_range]
-
-    tab1, tab2, tab3 = st.tabs(
-        ["Top Tracks", "Top Artists", "Recently Played"]
-    )
-
-    # fetch once, share across tabs
+    st.title("En direct de Spotify")
+    if not is_authenticated():
+        import account
+        st.markdown("Connecte ton compte pour voir tes tops du moment et tes dernières écoutes.")
+        account.render_spotify()
+        return
+    st.caption("Ce que Spotify donne en direct. L'historique complet demande tes fichiers.")
+    periods = {"4 dernières semaines": "short_term", "6 derniers mois": "medium_term",
+               "Depuis un an environ": "long_term"}
+    tr_key = periods[st.selectbox("Période", list(periods), key="sm_time_range")]
+    tab1, tab2, tab3 = st.tabs(["Titres", "Artistes", "50 dernières écoutes"])
     with tab1:
-        st.markdown("### Top Tracks — " + time_range)
-        top_tracks = _render_top_tracks(tr_key)
-
+        _render_top_tracks(tr_key)
     with tab2:
-        st.markdown("### Top Artists — " + time_range)
-        all_genres = _render_top_artists(tr_key)
-
+        _render_top_artists(tr_key)
     with tab3:
-        st.markdown("### Last 50 Plays")
         _render_recently_played()
-
-    st.markdown("---")
-    st.markdown(
-        "<div style='background:#0f0f0f;border:1px solid " + VIOLET + "44;"
-        "border-radius:12px;padding:16px;text-align:center;'>"
-        "<div style='color:#555;font-size:.82em;'>This is your Spotify snapshot. "
-        "For 12 years of history, skip rates, playlist autopsy and everything "
-        "Wrapped never showed you —</div>"
-        "<div style='color:" + VIOLET_LIGHT + ";font-weight:700;font-size:.88em;"
-        "margin-top:6px;'>upload your Extended History zip in the sidebar.</div>"
-        "</div>",
-        unsafe_allow_html=True
-    )

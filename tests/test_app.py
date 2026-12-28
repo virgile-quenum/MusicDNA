@@ -180,7 +180,7 @@ def test_top_by_year(long_zip):
 
 # ── Écrans ────────────────────────────────────────────────────────────────────
 
-SCREENS = {"Mes goûts": ["Vue d'ensemble", "Artistes et titres", "Likes", "Playlists"],
+SCREENS = {"Mes goûts": ["Vue d'ensemble", "Artistes et titres", "Likes", "Playlists", "En direct"],
            "Mon évolution": ["Année par année", "Moments marquants", "Oubliés", "Goûts récents", "Vie de parent"],
            "Mes podcasts": [None], "À découvrir": ["Artistes", "Concerts", "Livres", "Pépites cachées"],
            "Mon portrait": ["Le miroir", "Qui es-tu ?"], "Fun": ["Horoscope", "Jumeau célèbre", "Hall of Shame"]}
@@ -240,3 +240,64 @@ def test_first_profile_owns_the_app_then_invites(data, monkeypatch):
     assert bob and not storage.is_owner(bob["id"])
     gate = AppTest.from_file(APP, default_timeout=60).run()
     assert "su_code" in {t.key for t in gate.text_input}
+
+
+@pytest.fixture
+def spotify(monkeypatch):
+    import spotify_auth
+    monkeypatch.setenv("SPOTIFY_CLIENT_ID", "client")
+    monkeypatch.setenv("SPOTIFY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("REDIRECT_URI", "https://app.test/")
+
+    class Ok:
+        status_code = 200
+
+        def json(self):
+            return {"access_token": "a", "refresh_token": "r", "expires_in": 3600}
+    monkeypatch.setattr(spotify_auth.requests, "post", lambda *a, **k: Ok())
+    monkeypatch.setattr(spotify_auth, "api_get", lambda *a, **k: None)
+
+
+def test_spotify_button_and_both_files_are_explained(data, spotify):
+    p = storage.create_profile("Ana", "motdepasse", "code-secret")[0]
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["profile"] = p
+    at.run()
+    text = " ".join(m.value for m in at.markdown)
+    assert not at.exception and "Connecter mon compte Spotify" in text and "state=" in text
+    assert "Historique de streaming étendu" in text and "Données du compte" in text
+
+
+def test_return_from_spotify_restores_profile_once(data, spotify, long_zip):
+    p = storage.create_profile("Ana", "motdepasse", "code-secret")[0]
+    storage.save_history(p["id"], parsing.parse_zips([long_zip]))
+    ticket = storage.open_ticket(p["id"])
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["code"], at.query_params["state"] = "abc", ticket
+    at.run()
+    assert not at.exception and at.session_state["profile"]["name"] == "Ana"
+    assert at.session_state["spotify_token"]["access_token"] == "a" and not at.query_params
+    again = AppTest.from_file(APP, default_timeout=60)
+    again.query_params["code"], again.query_params["state"] = "abc", ticket
+    again.run()
+    assert "profile" not in again.session_state and "spotify_token" not in again.session_state
+
+
+def test_ticket_expires_and_dies_with_profile(data, monkeypatch):
+    p = storage.create_profile("Ana", "motdepasse", "code-secret")[0]
+    old, other = storage.open_ticket(p["id"]), storage.open_ticket(p["id"])
+    storage.delete_profile(p["id"])
+    assert storage.use_ticket(other) is None and storage.use_ticket("") is None
+    monkeypatch.setattr(storage, "OAUTH_SECONDS", -1)
+    assert storage.use_ticket(old) is None
+
+
+def test_shared_history_follows_new_import(data, long_zip, short_zip):
+    p = storage.create_profile("Ana", "motdepasse", "code-secret")[0]["id"]
+    storage.save_history(p, parsing.parse_zips([long_zip]))
+    first = storage.load_history(p)
+    assert storage.load_history(p)["dfm"] is first["dfm"]
+    storage.save_history(p, parsing.parse_zips([long_zip, short_zip]))
+    assert len(storage.load_history(p)["dfm"]) == len(first["dfm"]) + 1
+    storage.delete_history(p)
+    assert storage.load_history(p) is None
